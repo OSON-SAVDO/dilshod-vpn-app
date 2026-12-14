@@ -25,6 +25,8 @@ jobs:
         run: |
           DIR=$(dirname "$(find project -name 'settings.gradle*' | head -n 1)")
           cd "$DIR"
+          FILE=$(ls app/build.gradle* | head -n 1)
+          printf '\nandroid {\n    packaging {\n        resources {\n            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"\n        }\n    }\n}\n' >> "$FILE"
           gradle assembleDebug --no-daemon --console=plain --stacktrace > build.log 2>&1 || {
             echo "=== KOTLIN ERRORS ==="
             grep -E "^e:|Caused by|Exception:|incompatible" build.log | cut -c1-300 | head -n 40
