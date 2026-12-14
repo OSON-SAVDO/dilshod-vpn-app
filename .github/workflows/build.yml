@@ -29,7 +29,11 @@ jobs:
           set -e
           if [ $code -ne 0 ]; then
             echo "=== KOTLIN ERRORS ==="
-            grep -nE "^e: |error:|What went wrong|Caused by" -A2 ../build.log | head -80
+            grep -n "^e: " ../build.log | head -30 || true
+            echo "=== CAUSE ==="
+            grep -nE "^(java|kotlin|org)\.[A-Za-z.]+(Exception|Error)|Unresolved|Incompatible|metadata|version [0-9.]+, expected" ../build.log | grep -v "^\s*at " | sort -u -t: -k2 | head -30 || true
+            echo "=== WHAT WENT WRONG ==="
+            grep -n -A6 "What went wrong" ../build.log | head -30 || true
             exit 1
           fi
 
