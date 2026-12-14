@@ -1,0 +1,44 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Build debug APK
+        shell: bash
+        run: |
+          set -o pipefail
+          rm -rf proj && mkdir proj
+          unzip -q app.zip -d proj
+          cd proj
+          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee ../build.log
+
+      - name: Show errors
+        if: failure()
+        shell: bash
+        run: |
+          echo "=== WHAT WENT WRONG ==="
+          grep -n -A12 "What went wrong" build.log | cut -c1-160 | head -40
+          echo "=== LAST 25 LINES ==="
+          tail -25 build.log | cut -c1-160
+          echo "=== KOTLIN/OTHER ERRORS ==="
+          grep -n "^e: \|error:\|ERROR" build.log | cut -c1-200 | head -30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DilshodVPN-debug
+          path: proj/app/build/outputs/apk/debug/*.apk
