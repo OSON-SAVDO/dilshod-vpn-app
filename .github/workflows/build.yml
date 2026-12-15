@@ -15,16 +15,43 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 17
 
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.11.1
 
+      - name: Build official AmneziaWG library (3.1)
+        run: |
+          rm -rf awg libs && mkdir libs
+          git clone --depth 1 --branch v3.1.20260814 --recurse-submodules --shallow-submodules https://github.com/amnezia-vpn/amneziawg-android awg
+          cd awg
+          set +e
+          ./gradlew --no-daemon :tunnel:assembleRelease > ../awg.log 2>&1
+          code=$?
+          set -e
+          if [ $code -ne 0 ]; then
+            echo "=== AWG LIB BUILD FAILED ==="
+            grep -m1 -A25 "What went wrong" ../awg.log || true
+            tail -20 ../awg.log | cut -c1-200
+            exit 1
+          fi
+          ls tunnel/build/outputs/aar
+          cp tunnel/build/outputs/aar/*release*.aar ../libs/tunnel.aar
+
+      - name: Inspect library API
+        run: |
+          cd libs && rm -rf x && mkdir x && unzip -oq tunnel.aar classes.jar -d x
+          echo "=== AAR ==="; ls -la tunnel.aar
+          echo "=== Tunnel ==="; javap -public -cp x/classes.jar org.amnezia.awg.backend.Tunnel | grep -v Compiled
+          echo "=== GoBackend ==="; javap -public -cp x/classes.jar org.amnezia.awg.backend.GoBackend | grep -E "GoBackend\(|setState|getState"
+          echo "=== Config ==="; javap -public -cp x/classes.jar org.amnezia.awg.config.Config | grep -E "parse"
+
       - name: Build debug APK
         run: |
           rm -rf proj && mkdir proj
           unzip -oq app.zip -d proj
+          mkdir -p proj/app/libs && cp libs/tunnel.aar proj/app/libs/tunnel.aar
           cd proj
           set +e
           gradle assembleDebug --stacktrace --no-daemon > ../build.log 2>&1
@@ -34,29 +61,16 @@ jobs:
             echo "=== FAILED TASK ==="
             grep -m3 -E "FAILED|Execution failed" ../build.log || true
             echo "=== WHAT WENT WRONG ==="
-            grep -m1 -A45 "What went wrong" ../build.log || true
+            grep -m1 -A30 "What went wrong" ../build.log || true
             echo "=== ERRORS ==="
             grep -E "^e: |error:|ERROR:|AAPT|Manifest merger|Duplicate class" ../build.log | cut -c1-220 | head -15 || true
             exit 1
           fi
           cp app/build/outputs/apk/debug/app-debug.apk ../DILSHOD-VPN.apk
 
-      - name: Inspect API
-        if: always()
-        run: |
-          mkdir -p /tmp/y && cd /tmp/y
-          CP=""
-          PARSER=""
-          for f in $(find ~/.gradle/caches/modules-2/files-2.1/com.wgtunnel -type f \( -name "*.aar" -o -name "*.jar" \) ! -name "*sources*" ! -name "*javadoc*"); do
-            n=$(basename "$f"); n="${n%.aar}"; n="${n%.jar}"
-            case "$f" in
-              *.aar) mkdir -p "$n"; unzip -oq "$f" classes.jar -d "$n" 2>/dev/null; [ -f "$n/classes.jar" ] && CP="$CP:/tmp/y/$n/classes.jar" ;;
-              *) CP="$CP:$f"; case "$n" in parser*) PARSER="$f" ;; esac ;;
-            esac
-          done
-          echo "=== PARSER ==="
-          [ -n "$PARSER" ] && jar tf "$PARSER" | grep '\.class$' | grep -v '\$' | sed 's/\.class$//;s#/#.#g' | head -30
-          for c in com.wgtunnel.backend.Tunnel com.wgtunnel.backend.TunnelBackend com.wgtunnel.backend.VpnBackend com.wgtunnel.backend.TunnelEngine com.wgtunnel.backend.TunnelStatusCallback com.wgtunnel.backend.WireGuardTunnelEngine; do
-            echo "=== $c ==="
-            javap -public -cp "$CP" "$c" 2>&1 | grep -v "^Compiled" | sed 's/com\.wgtunnel\.//g;s/kotlin\.coroutines\.//g;s/kotlinx\.coroutines\.flow\.//g;s/java\.lang\.//g' | head -30
-          done
+      - name: Publish APK as Release (direct download, no zip)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: DILSHOD-VPN build ${{ github.run_number }}
+          files: DILSHOD-VPN.apk
