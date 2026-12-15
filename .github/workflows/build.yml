@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -41,9 +41,20 @@ jobs:
           fi
           cp app/build/outputs/apk/debug/app-debug.apk ../DILSHOD-VPN.apk
 
-      - name: Publish APK as Release (direct download, no zip)
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: apk-${{ github.run_number }}
-          name: DILSHOD-VPN build ${{ github.run_number }}
-          files: DILSHOD-VPN.apk
+      - name: Inspect libs
+        if: always()
+        run: |
+          mkdir -p /tmp/x && cd /tmp/x
+          echo "=== FILES ==="
+          find ~/.gradle/caches/modules-2/files-2.1/com.wgtunnel -type f \( -name "*.aar" -o -name "*.jar" \) ! -name "*sources*" ! -name "*javadoc*" -exec basename {} \;
+          for f in $(find ~/.gradle/caches/modules-2/files-2.1/com.wgtunnel -type f \( -name "*.aar" -o -name "*.jar" \) ! -name "*sources*" ! -name "*javadoc*"); do
+            echo "##### $(basename $f)"
+            rm -rf t && mkdir t
+            case "$f" in
+              *.aar) unzip -oq "$f" classes.jar -d t 2>/dev/null; J=t/classes.jar ;;
+              *) J="$f" ;;
+            esac
+            if [ -f "$J" ]; then
+              jar tf "$J" | grep '\.class$' | grep -v '\$' | sed 's/\.class$//;s#/#.#g' | head -40
+            fi
+          done
