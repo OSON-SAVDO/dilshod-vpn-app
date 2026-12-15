@@ -1,0 +1,62 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Build debug APK
+        run: |
+          rm -rf proj && mkdir proj
+          unzip -oq app.zip -d proj
+          cd proj
+          set +e
+          gradle assembleDebug --stacktrace --no-daemon > ../build.log 2>&1
+          code=$?
+          set -e
+          if [ $code -ne 0 ]; then
+            echo "=== FAILED TASK ==="
+            grep -m3 -E "FAILED|Execution failed" ../build.log || true
+            echo "=== WHAT WENT WRONG ==="
+            grep -m1 -A45 "What went wrong" ../build.log || true
+            echo "=== ERRORS ==="
+            grep -E "^e: |error:|ERROR:|AAPT|Manifest merger|Duplicate class" ../build.log | cut -c1-220 | head -15 || true
+            exit 1
+          fi
+          cp app/build/outputs/apk/debug/app-debug.apk ../DILSHOD-VPN.apk
+
+      - name: Inspect API
+        if: always()
+        run: |
+          mkdir -p /tmp/y && cd /tmp/y
+          CP=""
+          PARSER=""
+          for f in $(find ~/.gradle/caches/modules-2/files-2.1/com.wgtunnel -type f \( -name "*.aar" -o -name "*.jar" \) ! -name "*sources*" ! -name "*javadoc*"); do
+            n=$(basename "$f"); n="${n%.aar}"; n="${n%.jar}"
+            case "$f" in
+              *.aar) mkdir -p "$n"; unzip -oq "$f" classes.jar -d "$n" 2>/dev/null; [ -f "$n/classes.jar" ] && CP="$CP:/tmp/y/$n/classes.jar" ;;
+              *) CP="$CP:$f"; case "$n" in parser*) PARSER="$f" ;; esac ;;
+            esac
+          done
+          echo "=== PARSER ==="
+          [ -n "$PARSER" ] && jar tf "$PARSER" | grep '\.class$' | grep -v '\$' | sed 's/\.class$//;s#/#.#g' | head -30
+          for c in com.wgtunnel.backend.Tunnel com.wgtunnel.backend.TunnelBackend com.wgtunnel.backend.VpnBackend com.wgtunnel.backend.TunnelEngine com.wgtunnel.backend.TunnelStatusCallback com.wgtunnel.backend.WireGuardTunnelEngine; do
+            echo "=== $c ==="
+            javap -public -cp "$CP" "$c" 2>&1 | grep -v "^Compiled" | sed 's/com\.wgtunnel\.//g;s/kotlin\.coroutines\.//g;s/kotlinx\.coroutines\.flow\.//g;s/java\.lang\.//g' | head -30
+          done
